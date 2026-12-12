@@ -29,7 +29,9 @@ With the desired version committed in `package.json`:
 luca release
 ```
 
-This runs unit tests, creates and pushes the version tag, then waits for the
+This takes the commit you are on, runs the unit tests on an export of it, and
+tags that commit, even if another one lands in the checkout meanwhile. It
+pushes the tag, then waits for the
 Release workflow to build the binaries and create a draft release. Once ready,
 it publishes to npm and promotes the GitHub release automatically. If the local
 version tag already exists, the command resumes publishing that tag.
@@ -73,6 +75,10 @@ access and GitHub read access, but does not check npm write authorization.
 A real run publishes the tarball and verifies npm's recorded integrity before
 publishing the GitHub draft and marking it latest. Prerelease versions such as
 `v3.13.0-beta.1` use npm's `next` tag and GitHub's prerelease flag instead.
+
+npm accepts a version before it shows it; 3.34.0 took nine minutes. The command
+waits up to 20 minutes for that (`--npm-timeout`, in seconds). If it gives up,
+the GitHub release is still a draft: rerun the command with the tag.
 
 If npm succeeds but GitHub promotion fails, rerun the same command. An existing
 npm version is reused only if its integrity matches the newly built tarball;

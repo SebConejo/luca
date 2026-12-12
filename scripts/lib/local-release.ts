@@ -9,6 +9,60 @@ export interface ReleaseWaitOptions {
   waitTimeout?: number
   /** Time between readiness checks in seconds; defaults to 15. */
   pollInterval?: number
+  /** Longest wait in seconds for npm to show a version it accepted; defaults to 20 minutes. */
+  npmTimeout?: number
+}
+
+/** The release child processes never need npm credentials. */
+const BUILD_ENVIRONMENT = { NPM_TOKEN: '', NODE_AUTH_TOKEN: '' }
+
+type Run = (command: string, args: string[], options?: any) => Promise<string>
+
+/**
+ * Put one commit's files in an empty folder, ready to test: what git has, not
+ * what the checkout holds. Other sessions edit and commit there meanwhile.
+ */
+async function exportCommit(container: NodeContainer, run: Run, sha: string, scratch: string) {
+  const fs = container.feature('fs')
+  const source = container.paths.resolve(scratch, 'source')
+  fs.ensureFolder(source)
+  const archive = container.paths.resolve(scratch, 'source.tar')
+  await run('git', ['archive', '--format=tar', `--output=${archive}`, sha])
+  await run('tar', ['-xf', archive, '-C', source])
+  const pkg = fs.readJson(container.paths.resolve(source, 'package.json'))
+  const options = { cwd: source, environment: BUILD_ENVIRONMENT }
+  return {
+    source, pkg, options,
+    async install() {
+      await run('bun', ['install', '--frozen-lockfile'], options)
+      // Generated sources are git-ignored, so `git archive` leaves them out. prepare
+      // usually builds them during install; run it explicitly so packing never
+      // depends on lifecycle scripts. Tags older than this change track the files
+      // in git and have no such script.
+      if (pkg.scripts?.['build:generated']) await run('bun', ['run', 'build:generated'], options)
+    },
+  }
+}
+
+/** Run the unit tests on exactly this commit, away from the checkout. Throws when they fail. */
+export async function testCommit(container: NodeContainer, sha: string) {
+  const proc = container.feature('proc')
+  const run: Run = async (command, args, options = {}) => {
+    const result = await proc.spawnAndCapture(command, args, options)
+    if (result.exitCode !== 0 || result.error) {
+      // bun writes the failures to stderr, with the summary last.
+      throw new Error(`${command} ${args.join(' ')} failed on ${sha.slice(0, 7)}:\n${String(result.stderr || result.stdout || '').slice(-4000)}`)
+    }
+    return String(result.stdout ?? '').trim()
+  }
+  const scratch = container.paths.resolve(container.os.tmpdir, `luca-release-test-${container.utils.uuid()}`)
+  try {
+    const exported = await exportCommit(container, run, sha, scratch)
+    await exported.install()
+    await run('bun', ['run', 'test'], exported.options)
+  } finally {
+    await container.feature('fs').remove(scratch)
+  }
 }
 
 /** Publish a tested tag from an isolated source snapshot, then promote its GitHub release. */
@@ -16,7 +70,8 @@ export async function publishRelease(container: NodeContainer, tag: string, dryR
   if (!/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)) throw new Error('Expected a version tag such as v3.12.1')
   const timeout = wait.waitTimeout ?? 1800
   const interval = wait.pollInterval ?? 15
-  if (!Number.isFinite(timeout) || timeout < 0 || !Number.isFinite(interval) || interval <= 0) throw new Error('Invalid release wait settings')
+  const npmTimeout = wait.npmTimeout ?? 1200
+  if (!Number.isFinite(timeout) || timeout < 0 || !Number.isFinite(npmTimeout) || npmTimeout < 0 || !Number.isFinite(interval) || interval <= 0) throw new Error('Invalid release wait settings')
   const fs = container.feature('fs')
   const proc = container.feature('proc')
   const token = process.env.NPM_TOKEN
@@ -81,22 +136,12 @@ export async function publishRelease(container: NodeContainer, tag: string, dryR
   if (!prerelease && release.isPrerelease) throw new Error('A stable version tag is marked as a GitHub prerelease')
   const distTag = prerelease ? 'next' : 'latest'
   const scratch = container.paths.resolve(container.os.tmpdir, `luca-release-${container.utils.uuid()}`)
-  const source = container.paths.resolve(scratch, 'source')
-  fs.ensureFolder(source)
   try {
-    const archive = container.paths.resolve(scratch, 'source.tar')
-    await run('git', ['archive', '--format=tar', `--output=${archive}`, sha])
-    await run('tar', ['-xf', archive, '-C', source])
-    const pkg = fs.readJson(container.paths.resolve(source, 'package.json'))
+    const exported = await exportCommit(container, run, sha, scratch)
+    const { pkg, options: buildOptions } = exported
     if (pkg.name !== 'luca' || `v${pkg.version}` !== tag) throw new Error('Tag must match the Luca package version')
-    const buildOptions = { cwd: source, environment: { NPM_TOKEN: '', NODE_AUTH_TOKEN: '' } }
     console.log(`→ Installing, testing, and building ${tag} in an isolated directory`)
-    await run('bun', ['install', '--frozen-lockfile'], buildOptions)
-    // Generated sources are git-ignored, so `git archive` leaves them out. prepare
-    // usually builds them during install; run it explicitly so packing never
-    // depends on lifecycle scripts. Tags older than this change track the files
-    // in git and have no such script.
-    if (pkg.scripts?.['build:generated']) await run('bun', ['run', 'build:generated'], buildOptions)
+    await exported.install()
     await run('bun', ['run', 'test'], buildOptions)
     await run('bun', ['run', 'typecheck'], buildOptions)
     await run('bun', ['run', 'build:types'], buildOptions)
@@ -130,17 +175,30 @@ export async function publishRelease(container: NodeContainer, tag: string, dryR
       return
     }
     await run('npm', ['whoami', '--registry', REGISTRY], npmOptions)
-    if (!exists) await run('npm', ['publish', tarball, '--access', 'public', '--tag', distTag, '--ignore-scripts', '--registry', REGISTRY], npmOptions)
-    // The registry can 404 a version for a minute or two after publish, so a
+    if (!exists) {
+      try {
+        await run('npm', ['publish', tarball, '--access', 'public', '--tag', distTag, '--ignore-scripts', '--registry', REGISTRY], npmOptions)
+      } catch (error: any) {
+        // An earlier run published it and npm does not show it yet. The integrity check below still decides.
+        if (!/EPUBLISHCONFLICT|previously published|cannot publish over/i.test(String(error?.message))) throw error
+        console.log(`→ npm already has ${spec}`)
+      }
+    }
+    // npm accepts a version before it shows it: 3.34.0 took nine minutes. So a
     // fresh publish waits for it instead of failing the release half-promoted.
+    const publishedAt = Date.now()
     let integrity: any
-    for (let attempt = 0; ; attempt++) {
+    while (true) {
       try {
         integrity = JSON.parse(await run('npm', ['view', spec, 'dist.integrity', '--json', '--registry', REGISTRY], npmOptions))
         break
       } catch (error: any) {
-        if (exists || attempt >= 18 || !/E404/.test(String(error?.message))) throw error
-        await new Promise((resolve) => setTimeout(resolve, 10_000))
+        if (exists || !/E404/.test(String(error?.message))) throw error
+        const remaining = publishedAt + npmTimeout * 1000 - Date.now()
+        if (remaining <= 0) throw new Error(`npm accepted ${spec} but does not show it after ${npmTimeout}s. The GitHub release is still a draft. Rerun luca release ${tag} to finish.`)
+        const delay = Math.min(interval * 1000, remaining)
+        console.log(`→ ${spec}: accepted, waiting for npm to show it (${Math.round((Date.now() - publishedAt) / 1000)}s elapsed; retry in ${delay / 1000}s)`)
+        await new Promise((resolve) => setTimeout(resolve, delay))
       }
     }
     if (integrity !== pack.integrity) throw new Error('Published npm integrity does not match; GitHub release was not promoted')

@@ -3,17 +3,19 @@ import { NodeContainer } from '../src/node/container'
 import { publishRelease } from '../scripts/lib/local-release'
 import releaseCommand, { argsSchema } from '../commands/release'
 
-function fixture(overrides: { version?: string; workflow?: string; remoteSha?: string; published?: string; fail?: string; assets?: boolean; corruptPublish?: boolean; packFiles?: string[]; scripts?: Record<string, string> } = {}) {
+function fixture(overrides: { version?: string; workflow?: string; remoteSha?: string; published?: string; fail?: string; assets?: boolean; corruptPublish?: boolean; conflict?: boolean; hiddenFor?: number; packFiles?: string[]; scripts?: Record<string, string> } = {}) {
   const version = overrides.version ?? '3.12.1'
   const calls: Array<{ command: string; args: string[]; options: any }> = []
   let removed = false
   let published = overrides.published
+  let hidden = overrides.hiddenFor ?? 0
   const proc = {
     async spawnAndCapture(command: string, args: string[], options: any) {
       calls.push({ command, args, options })
       if (`${command} ${args[0]}` === overrides.fail) return { exitCode: 1, stderr: 'deliberate failure', stdout: '' }
       let value: any = ''
       if (command === 'git' && args[0] === 'rev-parse') value = 'abc123'
+      if (command === 'git' && args[0] === 'show') value = { version }
       if (command === 'gh') {
         if (args[0] === 'repo') value = { nameWithOwner: 'soederpop/luca' }
         if (args[0] === 'api') value = { sha: overrides.remoteSha ?? 'abc123' }
@@ -25,8 +27,10 @@ function fixture(overrides: { version?: string; workflow?: string; remoteSha?: s
       }
       if (command === 'npm') {
         if (args[0] === 'pack') value = [{ name: 'luca', version, filename: 'luca.tgz', integrity: 'sha512-match', files: (overrides.packFiles ?? ['dist/node.d.ts', 'src/introspection/generated.node.ts']).map(path => ({ path })) }]
+        if (args[0] === 'publish' && overrides.conflict) { published = 'sha512-match'; return { exitCode: 1, stdout: '', stderr: 'npm error 403 You cannot publish over the previously published versions: 3.12.1.' } }
         if (args[0] === 'publish') published = overrides.corruptPublish ? 'sha512-wrong' : 'sha512-match'
         if (args[0] === 'view') {
+          if (published && hidden-- > 0) return { exitCode: 1, stdout: '', stderr: 'npm error code E404' }
           if (!published) return { exitCode: 1, stdout: JSON.stringify({ error: { code: 'E404' } }), stderr: '' }
           return { exitCode: 0, stdout: JSON.stringify(published), stderr: '' }
         }
@@ -216,7 +220,6 @@ describe('local release publishing', () => {
   it('continues from creating a tag through publishing without another command', async () => {
     const f = fixture()
     const fs = f.container.feature('fs') as any
-    fs.readFileAsync = async () => JSON.stringify({ version: '3.12.1' })
     fs.banner = () => {}
     await releaseCommand.handler(argsSchema.parse({ skipTests: true }), { container: f.container } as any)
     const push = f.calls.findIndex(c => c.command === 'git' && c.args[0] === 'push')
@@ -228,7 +231,6 @@ describe('local release publishing', () => {
   it('resumes an existing version tag without trying to recreate it', async () => {
     const f = fixture()
     const fs = f.container.feature('fs') as any
-    fs.readFileAsync = async () => JSON.stringify({ version: '3.12.1' })
     fs.banner = () => {}
     const proc = f.container.feature('proc') as any
     const spawn = proc.spawnAndCapture
@@ -239,5 +241,52 @@ describe('local release publishing', () => {
     await releaseCommand.handler(argsSchema.parse({}), { container: f.container } as any)
     expect(f.calls.some(c => c.command === 'git' && c.args[0] === 'tag')).toBe(false)
     expect(f.calls.some(c => c.command === 'npm' && c.args[0] === 'publish')).toBe(true)
+  })
+
+  it('waits for npm to show a version it accepted', async () => {
+    const f = fixture({ hiddenFor: 40 })
+    await publishRelease(f.container, 'v3.12.1', false, { pollInterval: 0.001 })
+    expect(f.calls.filter(c => c.args[0] === 'publish')).toHaveLength(1)
+    expect(f.calls.some(c => c.args[1] === 'edit')).toBe(true)
+  })
+
+  it('says how to finish when npm never shows it, and leaves the draft', async () => {
+    const f = fixture({ hiddenFor: Infinity })
+    await expect(publishRelease(f.container, 'v3.12.1', false, { pollInterval: 0.001, npmTimeout: 0.01 })).rejects.toThrow('Rerun luca release v3.12.1')
+    expect(f.calls.some(c => c.args[1] === 'edit')).toBe(false)
+  })
+
+  it('finishes a rerun while npm has the version and does not show it yet', async () => {
+    const f = fixture({ conflict: true, hiddenFor: 3 })
+    await publishRelease(f.container, 'v3.12.1', false, { pollInterval: 0.001 })
+    expect(f.calls.some(c => c.args[1] === 'edit')).toBe(true)
+  })
+
+  it('tests and tags the commit it started from, when another lands during the tests', async () => {
+    const f = fixture()
+    ;(f.container.feature('fs') as any).banner = () => {}
+    const proc = f.container.feature('proc') as any
+    const spawn = proc.spawnAndCapture
+    let head = 'first'
+    proc.spawnAndCapture = async (command: string, args: string[], options: any) => {
+      const result = await spawn(command, args, options)
+      if (command === 'git' && args.at(-1) === 'HEAD^{commit}') return { exitCode: 0, stdout: head }
+      if (command === 'bun' && args[1] === 'test') head = 'second'
+      return result
+    }
+    await releaseCommand.handler(argsSchema.parse({}), { container: f.container } as any)
+    const archived = f.calls.find(c => c.command === 'git' && c.args[0] === 'archive')!
+    const tagged = f.calls.find(c => c.command === 'git' && c.args[0] === 'tag' && c.args[1] === '-a')!
+    expect(archived.args.at(-1)).toBe('first')
+    expect(tagged.args).toContain('first')
+    expect(f.calls.indexOf(f.calls.find(c => c.command === 'bun' && c.args[1] === 'test')!)).toBeLessThan(f.calls.indexOf(tagged))
+  })
+
+  it('creates no tag when the tests fail', async () => {
+    const f = fixture({ fail: 'bun run' })
+    ;(f.container.feature('fs') as any).banner = () => {}
+    await expect(releaseCommand.handler(argsSchema.parse({}), { container: f.container } as any)).rejects.toThrow('deliberate failure')
+    expect(f.calls.some(c => c.command === 'git' && c.args[1] === '-a')).toBe(false)
+    expect(f.removed).toBe(true)
   })
 })

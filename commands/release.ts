@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ContainerContext } from "luca";
 import { CommandOptionsSchema } from "luca/schemas";
-import { publishRelease } from '../scripts/lib/local-release';
+import { publishRelease, testCommit } from '../scripts/lib/local-release';
 
 export const positionals = ['tag'];
 
@@ -10,6 +10,7 @@ export const argsSchema = CommandOptionsSchema.extend({
   dryRun: z.boolean().default(false).describe('Validate and pack an existing tag without publishing'),
   waitTimeout: z.number().nonnegative().default(1800).describe('Seconds to wait for the tag, workflow, and release assets (0 checks once)'),
   pollInterval: z.number().positive().default(15).describe('Seconds between release readiness checks'),
+  npmTimeout: z.number().nonnegative().default(1200).describe('Seconds to wait for npm to show a version it accepted'),
   skipTests: z
     .boolean()
     .optional()
@@ -24,11 +25,17 @@ async function release(
   if (options.tag) return publishRelease(container, options.tag, options.dryRun, options);
   if (options.dryRun) throw new Error('Pass an existing tag with --dry-run');
   const proc = container.feature("proc");
-  const fileSystem = container.feature("fs");
   const ui = container.feature("ui");
 
-  const pkg = JSON.parse(await fileSystem.readFileAsync("package.json"));
-  const version = pkg.version;
+  // Pin the commit now. Another session may commit to this checkout while the
+  // tests run, and the tag must name what was tested.
+  const git = async (...args: string[]) => {
+    const result = await proc.spawnAndCapture('git', args, { silent: true });
+    if (result.exitCode !== 0) throw new Error(`git ${args[0]} failed:\n${result.stderr}`);
+    return result.stdout.trim();
+  };
+  const sha = await git('rev-parse', '--verify', 'HEAD^{commit}');
+  const version = JSON.parse(await git('show', `${sha}:package.json`)).version;
   const tag = `v${version}`;
 
   ui.banner(`Luca Release ${tag}`);
@@ -41,22 +48,15 @@ async function release(
     return publishRelease(container, tag, false, options);
   }
 
-  // Run tests
   if (!options.skipTests) {
-    console.log("\n→ Running tests...");
-    const testResult = await proc.spawnAndCapture('bun', ['run', 'test'], {
-      silent: false,
-    });
-    if (testResult.exitCode !== 0) {
-      console.error("Tests failed. Fix them before releasing.");
-      throw new Error('Tests failed');
-    }
+    console.log(`\n→ Testing ${sha.slice(0, 7)} in an isolated directory...`);
+    await testCommit(container, sha);
   }
 
   // Create and push git tag — triggers the GitHub Actions release workflow
-  console.log(`\n→ Creating tag ${tag}...`);
+  console.log(`\n→ Creating tag ${tag} on ${sha.slice(0, 7)}...`);
   const tagResult = await proc.spawnAndCapture(
-    'git', ['tag', '-a', tag, '-m', `Release ${tag}`],
+    'git', ['tag', '-a', tag, sha, '-m', `Release ${tag}`],
     { silent: true },
   );
   if (tagResult.exitCode !== 0) {
