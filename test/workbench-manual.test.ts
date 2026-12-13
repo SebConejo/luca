@@ -579,9 +579,10 @@ describe('workbench manuals', () => {
 		const view = await (await api(wb).get(`/canvases/${canvasId}`)).json()
 		const page = await fakePage(wb, canvasId, new URL(view.url).searchParams.get('key')!)
 		// The page gets the page code, then the manual and the place.
-		await until(() => page.got.some((m) => m.type === 'eval' && m.code.includes('window.manual.show(')))
-		const shown = page.got.filter((m) => m.type === 'eval' && m.code.includes('window.manual.show(')).pop()
-		expect(shown.code).toContain('Lay the base')
+		// The page code names window.manual.show( too, so find the call by what it shows.
+		const showing = (m: any) => m.type === 'eval' && m.code.includes('window.manual.show(') && m.code.includes('Lay the base')
+		await until(() => page.got.some(showing))
+		const shown = page.got.filter(showing).pop()
 		expect(shown.code).toMatch(/current: 1, finished: false/)
 		expect(page.got.some((m) => m.type === 'eval' && m.code.includes('if (!window.manual)'))).toBe(true)
 		expect(view.evals).toBe(0) // nothing kept in the canvas log
