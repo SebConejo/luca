@@ -282,10 +282,16 @@ describe('local release publishing', () => {
     expect(f.calls.indexOf(f.calls.find(c => c.command === 'bun' && c.args[1] === 'test')!)).toBeLessThan(f.calls.indexOf(tagged))
   })
 
-  it('creates no tag when the tests fail', async () => {
-    const f = fixture({ fail: 'bun run' })
+  it('creates no tag when the tests fail, and names the failures', async () => {
+    const f = fixture()
     ;(f.container.feature('fs') as any).banner = () => {}
-    await expect(releaseCommand.handler(argsSchema.parse({}), { container: f.container } as any)).rejects.toThrow('deliberate failure')
+    const proc = f.container.feature('proc') as any
+    const spawn = proc.spawnAndCapture
+    proc.spawnAndCapture = async (command: string, args: string[], options: any) => {
+      if (command === 'bun' && args[1] === 'test') return { exitCode: 1, stdout: '', stderr: `(fail) the broken one [5ms]\n${'noise\n'.repeat(2000)} 1 fail` }
+      return spawn(command, args, options)
+    }
+    await expect(releaseCommand.handler(argsSchema.parse({}), { container: f.container } as any)).rejects.toThrow('(fail) the broken one')
     expect(f.calls.some(c => c.command === 'git' && c.args[1] === '-a')).toBe(false)
     expect(f.removed).toBe(true)
   })

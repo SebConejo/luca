@@ -50,8 +50,10 @@ export async function testCommit(container: NodeContainer, sha: string) {
   const run: Run = async (command, args, options = {}) => {
     const result = await proc.spawnAndCapture(command, args, options)
     if (result.exitCode !== 0 || result.error) {
-      // bun writes the failures to stderr, with the summary last.
-      throw new Error(`${command} ${args.join(' ')} failed on ${sha.slice(0, 7)}:\n${String(result.stderr || result.stdout || '').slice(-4000)}`)
+      // A test run prints thousands of lines and the end holds only the counts, so name the failures first.
+      const output = String(result.stderr || result.stdout || '')
+      const failed = output.split('\n').filter((line) => line.startsWith('(fail)'))
+      throw new Error([`${command} ${args.join(' ')} failed on ${sha.slice(0, 7)}:`, ...failed, output.slice(-3000)].join('\n'))
     }
     return String(result.stdout ?? '').trim()
   }
