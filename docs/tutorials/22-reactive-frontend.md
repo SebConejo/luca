@@ -82,8 +82,8 @@ Put an import map in the page before any module script:
 { "imports": {
   "react": "https://esm.sh/react@18.3.1",
   "react-dom/client": "https://esm.sh/react-dom@18.3.1/client?external=react",
-  "luca/web": "https://esm.sh/luca@3.33.0/web",
-  "luca/react": "https://esm.sh/luca@3.33.0/react?external=react"
+  "luca/web": "https://esm.sh/luca@3.34.1/web",
+  "luca/react": "https://esm.sh/luca@3.34.1/react?external=react"
 }}
 </script>
 ```
@@ -263,14 +263,14 @@ Your browser has the *web* container (no `fs`, `git`, `proc`); your endpoints ha
 Live data needs nothing new — the transport pushes into the Store, the Store's state changes, the view repaints. Pick the transport that fits:
 
 - **Polling** — simplest. An `App` timer calls `refresh()` every few seconds.
-- **WebSocket** — `container.client('websocket', { baseURL: 'ws://localhost:8081', reconnect: true })`, then `await socket.connect()`; `socket.on('message', …)` pushes into the Store. Needs Luca newer than 3.34.0, see [Tutorial 20](./20-browser-esm.md#websocket-client).
+- **WebSocket** — `container.client('websocket', { baseURL: 'ws://localhost:8081', reconnect: true })`, then `await socket.connect()`; `socket.on('message', …)` pushes into the Store. Needs Luca 3.34.1 or newer, see [Tutorial 20](./20-browser-esm.md#websocket-client).
 - **Server-Sent Events** — for one-way streams (LLM tokens, build logs). Read `res.body.getReader()` and dispatch each `data:` line into the Store. When parsing SSE by hand, keep the trailing partial line in a buffer across chunks (`buffer = lines.pop()`), or you'll drop events split across a network boundary.
 
 In every case the view code is identical — it only ever knows about the Store's state.
 
 ## Gotchas
 
-- **Pin versions; esm.sh caches hard.** Use `https://esm.sh/luca@3.33.0/web`, not bare `luca/web`, for anything you want to be stable. `npm view luca version` prints the current one.
+- **Pin versions; esm.sh caches hard.** Use `https://esm.sh/luca@3.34.1/web`, not bare `luca/web`, for anything you want to be stable. `npm view luca version` prints the current one.
 - **One React, one container.** Keep every URL in the import map and import by name everywhere. Two different `luca/web` URLs on one page give you two containers with separate state.
 - **A wrong API path can look like a success.** With the SPA fallback on, `GET /api/typo` returns `index.html` with status 200, so the REST client hands you a string of HTML. Check the shape of the response, as `loadTodos()` does.
 - **`?dev` while developing.** `https://esm.sh/react@18.3.1?dev` gives readable errors and warnings; drop it in production.

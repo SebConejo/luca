@@ -55,6 +55,6 @@ A container runs on each side. The server's container lives as long as the proce
 ## Know before you deploy
 
 - There is no login. Anyone who can reach the port can change the list. `luca serve` listens on every network interface unless you pass `--host 127.0.0.1`.
-- Both pages use Luca 3.33.0, where the browser client does not reconnect by itself: reload the page after the server restarts. A version newer than 3.34.0 reconnects, and `bun run typecheck` needs one too. Do not use 3.34.0, its npm package has no web build.
+- Use Luca 3.34.1 or newer. In older versions the browser client does not reconnect by itself, and 3.34.0 has no web build on npm.
 
 `test/live-todo-board.test.ts` runs this folder with both pages open in a headless browser.
