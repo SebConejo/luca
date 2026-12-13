@@ -85,6 +85,9 @@ const result = await Bun.build({
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
     "process.env.IS_PREACT": JSON.stringify("false"),
+    // Bun inlines the build folder here otherwise. Nothing reads it in a browser,
+    // and it put a local path in the package and made every build's bytes differ.
+    "__dirname": JSON.stringify("/"),
   },
 })
 

@@ -48,8 +48,9 @@ In development, use `bun run src/cli/cli.ts release v3.12.1` instead.
 The command verifies that the local and remote tags identify the same commit,
 the latest Release workflow run for that tag succeeded, and all five binary
 assets exist. It exports that commit into a temporary directory, installs locked
-dependencies, runs unit tests and type checking, builds declarations, and packs
-the npm tarball. Your current checkout and uncommitted changes are not packaged.
+dependencies, runs unit tests and type checking, runs the `prepack` builds, and
+packs the npm tarball. Then it checks the tarball: every file an export needs is
+there, and it installs and starts in an empty project. Your current checkout and uncommitted changes are not packaged.
 The tagged `package.json` version must match the supplied tag.
 
 You can run the command immediately after pushing a tag. It checks readiness

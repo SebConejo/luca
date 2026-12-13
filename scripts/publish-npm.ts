@@ -8,7 +8,6 @@
  *   bun run release:npm              publish the version in package.json
  *   bun run release:npm --dry-run    do everything except the upload
  */
-import { checkPackage, type PackedFile } from './lib/check-package.ts'
 import { mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -46,26 +45,8 @@ try {
   run(['npm', 'pack', '--pack-destination', work], clone)
   const tarball = join(work, `luca-${version}.tgz`)
 
-  run(['tar', '-xzf', tarball], work)
-  const packed = join(work, 'package')
-  const files: PackedFile[] = []
-  for await (const path of new Bun.Glob('**/*').scan({ cwd: packed, dot: true, onlyFiles: true })) {
-    const file = Bun.file(join(packed, path))
-    files.push({ path, size: file.size, text: /\.(ts|tsx|js|mjs|json|md|sh|py|toml|lock|html|map|css)$/.test(path) ? await file.text() : undefined })
-  }
-  const problems = checkPackage(JSON.parse(readFileSync(join(packed, 'package.json'), 'utf8')), files)
-  if (problems.length) throw new Error(`Not published. ${problems.length} problem(s):\n${problems.slice(0, 40).map((p) => `  ${p}`).join('\n')}`)
-
-  console.log('Installing it in an empty project')
-  const consumer = join(work, 'consumer')
-  await Bun.write(join(consumer, 'package.json'), '{"name":"consumer","type":"module"}')
-  run(['bun', 'add', tarball], consumer)
-  await Bun.write(join(consumer, 'check.ts'), `for (const id of ['luca','luca/agi','luca/schemas','luca/container','luca/client','luca/server','luca/feature','luca/introspection','luca/web/desktop','luca/worker']) await import(id)\nconst { default: c } = await import('luca')\nif (c.features.available.length < 20) throw new Error('too few features: ' + c.features.available.length)\nprocess.exit(0)\n`)
-  run(['bun', 'check.ts'], consumer)
-  run(['bun', 'node_modules/.bin/luca', 'describe', 'proc'], consumer)
-
-  const size = (files.reduce((sum, f) => sum + f.size, 0) / 1e6).toFixed(1)
-  console.log(`${tag}: ${files.length} files, ${size} MB unpacked, all checks passed`)
+  console.log('Checking it, and installing it in an empty project')
+  console.log(`${tag}: ${run(['bun', 'run', 'scripts/verify-package.ts', tarball], clone)}`)
   if (dryRun) console.log('Dry run: nothing was uploaded.')
   else run(['npm', 'publish', tarball], work, true)
 } catch (err: any) {

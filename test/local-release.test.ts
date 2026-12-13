@@ -3,7 +3,7 @@ import { NodeContainer } from '../src/node/container'
 import { publishRelease } from '../scripts/lib/local-release'
 import releaseCommand, { argsSchema } from '../commands/release'
 
-function fixture(overrides: { version?: string; workflow?: string; remoteSha?: string; published?: string; fail?: string; assets?: boolean; corruptPublish?: boolean; conflict?: boolean; hiddenFor?: number; packFiles?: string[]; scripts?: Record<string, string> } = {}) {
+function fixture(overrides: { version?: string; workflow?: string; remoteSha?: string; published?: string; fail?: string; assets?: boolean; corruptPublish?: boolean; conflict?: boolean; hiddenFor?: number; scripts?: Record<string, string> } = {}) {
   const version = overrides.version ?? '3.12.1'
   const calls: Array<{ command: string; args: string[]; options: any }> = []
   let removed = false
@@ -26,7 +26,7 @@ function fixture(overrides: { version?: string; workflow?: string; remoteSha?: s
         }
       }
       if (command === 'npm') {
-        if (args[0] === 'pack') value = [{ name: 'luca', version, filename: 'luca.tgz', integrity: 'sha512-match', files: (overrides.packFiles ?? ['dist/node.d.ts', 'src/introspection/generated.node.ts']).map(path => ({ path })) }]
+        if (args[0] === 'pack') value = [{ name: 'luca', version, filename: 'luca.tgz', integrity: 'sha512-match' }]
         if (args[0] === 'publish' && overrides.conflict) { published = 'sha512-match'; return { exitCode: 1, stdout: '', stderr: 'npm error 403 You cannot publish over the previously published versions: 3.12.1.' } }
         if (args[0] === 'publish') published = overrides.corruptPublish ? 'sha512-wrong' : 'sha512-match'
         if (args[0] === 'view') {
@@ -92,9 +92,26 @@ describe('local release publishing', () => {
     expect(f.calls.some(c => c.command === 'bun' && c.args[1] === 'build:generated')).toBe(false)
   })
 
-  it('refuses a tarball without the generated sources that src/ imports', async () => {
-    const f = fixture({ packFiles: ['dist/node.d.ts'] })
-    await expect(publishRelease(f.container, 'v3.12.1', true)).rejects.toThrow('Invalid npm package output')
+  it('runs the prepack builds before it packs, and checks the tarball before it publishes', async () => {
+    const f = fixture()
+    await publishRelease(f.container, 'v3.12.1')
+    const step = (text: string) => f.calls.findIndex(c => `${c.command} ${c.args.join(' ')}`.startsWith(text))
+    expect(step('bun run prepack')).toBeGreaterThan(-1)
+    expect(step('npm pack')).toBeGreaterThan(step('bun run prepack'))
+    expect(step('bun run scripts/verify-package.ts /tmp/luca-release-test/luca.tgz')).toBeGreaterThan(step('npm pack'))
+    expect(step('npm publish')).toBeGreaterThan(step('bun run scripts/verify-package.ts'))
+  })
+
+  it('publishes nothing when the tarball fails its check', async () => {
+    const f = fixture()
+    const proc = f.container.feature('proc') as any
+    const spawn = proc.spawnAndCapture
+    proc.spawnAndCapture = async (command: string, args: string[], options: any) => {
+      if (args[1] === 'scripts/verify-package.ts') return { exitCode: 1, stdout: '', stderr: 'missing: dist/browser.mjs' }
+      return spawn(command, args, options)
+    }
+    await expect(publishRelease(f.container, 'v3.12.1')).rejects.toThrow('missing: dist/browser.mjs')
+    expect(f.calls.some(c => c.args[0] === 'publish' || c.args[1] === 'edit')).toBe(false)
   })
 
   it('builds and validates in dry-run mode without external writes', async () => {
