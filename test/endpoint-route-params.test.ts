@@ -51,6 +51,16 @@ describe('Endpoint route params vs strict schemas', () => {
     expect(payload.slug).toBe('my-thing')
   })
 
+  it('gives the handler the parsed value of a route param the schema declares', async () => {
+    const mod = {
+      path: '/api/things/:id',
+      patchSchema: z.object({ id: z.coerce.number(), done: z.boolean() }),
+      patch: async (params: any) => params,
+    }
+    const { payload } = await call(mod, 'patch', { body: { done: true }, params: { id: '7' } })
+    expect(payload).toEqual({ id: 7, done: true })
+  })
+
   it('still rejects an unrecognized body key on a strict schema', async () => {
     const mod = {
       path: '/api/things/:id',

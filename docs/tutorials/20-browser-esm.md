@@ -122,7 +122,7 @@ Connect to a Luca WebSocket server (`container.server('websocket', { json: true 
 </script>
 ```
 
-**This needs Luca newer than 3.33.0.** In 3.33.0 and older, the browser client ignored `reconnect` and sent `{ id, data: { type: 'hello' } }` instead of `{ type: 'hello' }`. A server that must accept old pages has to unwrap `data`.
+**This needs Luca newer than 3.34.0.** In 3.34.0 and older, the browser client ignored `reconnect` and sent `{ id, data: { type: 'hello' } }` instead of `{ type: 'hello' }`. A server that must accept old pages has to unwrap `data`.
 
 ## Extending: Custom Features
 
@@ -237,6 +237,7 @@ Save this as an HTML file, open it in a browser, and everything works — no npm
 ## Gotchas
 
 - **`/web` is a prebuilt bundle.** The `luca/web` entry ships as a self-contained ESM artifact (`dist/browser.mjs`) with zod compiled in — esm.sh serves it as-is, so you don't need (and shouldn't add) `?bundle`. Versions up to 3.16.x pointed at raw TypeScript source that esm.sh compiled on the fly, which broke intermittently — pin a newer version if you hit `Class extends value undefined` or `z.looseObject is not a function`.
+- **Skip 3.34.0.** Its npm package has no web build, so `https://esm.sh/luca@3.34.0/web` is an empty module and `container` is `null`.
 - **esm.sh caches aggressively.** Pin a version if you need stability: `https://esm.sh/luca@3.33.0/web`
 - **Browser features only.** The web container doesn't include node-specific features like `fs`, `git`, `proc`, or `docker`. If you need server features, run Luca on the server and connect via the REST or WebSocket clients.
 - **Use one URL for the runtime.** The browser treats `https://esm.sh/luca/web` and `https://esm.sh/luca@3.33.0/web` as two modules, so a page that imports both gets two containers, and the last one to load takes `window.luca`. Put the URL in one import map.

@@ -330,8 +330,9 @@ export class Endpoint<
           const parameters = { ...req.query, ...req.body, ...routeParams, ...uploadedFiles }
           const currentSchema = endpoint.schema(method)
           // Route params are merged in for convenience, but a .strict() schema would reject the
-          // ones it never declared. Hide those from parse, then put them back on the result so
-          // handlers reading validated.id keep working either way.
+          // ones it never declared. Hide those from parse, then put them back under the result so
+          // handlers reading validated.id keep working either way. The parsed value wins: a schema
+          // that coerces `id` to a number must not hand the handler the raw string.
           const shape = (currentSchema as any)?.shape
           const parseInput = { ...parameters }
           if (shape) {
@@ -340,7 +341,7 @@ export class Endpoint<
             }
           }
           const validated = currentSchema
-            ? { ...(currentSchema.parse(parseInput) as Record<string, any>), ...routeParams, ...uploadedFiles }
+            ? { ...routeParams, ...uploadedFiles, ...(currentSchema.parse(parseInput) as Record<string, any>) }
             : parameters
 
           const ctx: EndpointContext = {

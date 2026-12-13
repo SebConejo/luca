@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live todo board</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 32rem; margin: 3rem auto; padding: 0 1rem; }
+    form { display: flex; gap: .5rem; }
+    form input { flex: 1; }
+    input, button { font: inherit; padding: .3rem .6rem; }
+    ul { list-style: none; padding: 0; }
+    li { display: flex; gap: .5rem; align-items: center; padding: .25rem 0; }
+    li label { flex: 1; overflow-wrap: anywhere; }
+    li.done label { text-decoration: line-through; opacity: .6; }
+    #error { color: #d33; }
+  </style>
+
+  <!-- The only dependency. 3.34.0 has no web build, so do not use that one. -->
+  <script type="importmap">
+    { "imports": { "luca/web": "https://esm.sh/luca@3.33.0/web" } }
+  </script>
+</head>
+<body>
+  <h1>Live todo board</h1>
+  <p><span id="status" role="status">Connecting</span>. Open this page twice to see it sync, or try the <a href="/react/">React version</a>.</p>
+
+  <form id="add">
+    <input id="title" aria-label="New todo" placeholder="What needs doing?" maxlength="200" required autofocus>
+    <button>Add</button>
+  </form>
+  <p id="error" role="alert"></p>
+  <ul id="todos"></ul>
+
+  <script type="module">
+    import container from 'luca/web'
+
+    const { Feature } = container
+
+    // ── The store ─────────────────────────────────────────────────────────
+    // It has no DOM code. react/todoStore.ts is the same class with types.
+
+    class TodoStore extends Feature {
+      static { Feature.register(this, 'todoStore') }
+
+      get todos() { return this.state.get('todos') || [] }
+      get isLive() { return !!this.state.get('isLive') }
+      get error() { return this.state.get('error') }
+      get api() { return this.container.client('rest', { baseURL: '/api' }) }
+
+      async start() {
+        await this.load()
+
+        const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
+        const live = this.container.client('websocket', { baseURL: `${scheme}://${location.host}/live`, reconnect: true })
+        live.on('open', () => this.state.set('isLive', true))
+        live.on('close', () => this.state.set('isLive', false))
+        live.on('message', (message) => {
+          if (message.type === 'todos') this.state.set('todos', message.todos)
+        })
+        live.connect().catch(() => {})   // `reconnect` keeps trying
+      }
+
+      async load() {
+        const todos = await this.request(this.api.get('/todos'))
+        if (todos) this.state.set('todos', todos)
+      }
+
+      add(title) { return this.change(this.api.post('/todos', { title })) }
+      setDone(id, done) { return this.change(this.api.patch(`/todos/${id}`, { done })) }
+      remove(id) { return this.change(this.api.delete(`/todos/${id}`)) }
+
+      // The server pushes the new list to every page, this one included.
+      // Without a live connection, ask for it.
+      async change(pending) {
+        const result = await this.request(pending)
+        if (result && !this.isLive) await this.load()
+        return !!result
+      }
+
+      // The rest client returns a failure as a value. It does not throw.
+      async request(pending) {
+        const result = await pending
+        const failed = result?.name === 'AxiosError'
+        this.state.set('error', failed ? result.message : undefined)
+        return failed ? undefined : result
+      }
+    }
+
+    // ── The view ──────────────────────────────────────────────────────────
+
+    const store = container.feature('todoStore')
+    const $ = (id) => document.getElementById(id)
+    const rows = new Map()
+
+    function createRow(id) {
+      const row = document.createElement('li')
+      const label = document.createElement('label')
+      const done = document.createElement('input')
+      const title = document.createElement('span')
+      const remove = document.createElement('button')
+      done.type = 'checkbox'
+      done.onchange = () => store.setDone(id, done.checked)
+      remove.textContent = 'Remove'
+      remove.onclick = () => store.remove(id)
+      label.append(done, ' ', title)
+      row.append(label, remove)
+      return { row, done, title, remove }
+    }
+
+    function render() {
+      $('status').textContent = store.isLive ? 'Live' : 'Offline'
+      $('error').textContent = store.error || ''
+
+      // Keep the row of a todo we already show. Building the list again would
+      // take the focus away from a keyboard user on every push.
+      const ids = new Set(store.todos.map((todo) => todo.id))
+      for (const [id, { row }] of rows) {
+        if (!ids.has(id)) { row.remove(); rows.delete(id) }
+      }
+      for (const todo of store.todos) {
+        if (!rows.has(todo.id)) {
+          rows.set(todo.id, createRow(todo.id))
+          $('todos').append(rows.get(todo.id).row)
+        }
+        const { row, done, title, remove } = rows.get(todo.id)
+        row.className = todo.done ? 'done' : ''
+        done.checked = todo.done
+        title.textContent = todo.title   // textContent, so a title can't inject HTML
+        remove.setAttribute('aria-label', `Remove ${todo.title}`)
+      }
+    }
+
+    $('add').onsubmit = async (event) => {
+      event.preventDefault()
+      if (await store.add($('title').value)) $('title').value = ''
+    }
+
+    store.on('stateChange', render)
+    store.start()
+  </script>
+</body>
+</html>

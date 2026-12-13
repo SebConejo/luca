@@ -263,7 +263,7 @@ Your browser has the *web* container (no `fs`, `git`, `proc`); your endpoints ha
 Live data needs nothing new — the transport pushes into the Store, the Store's state changes, the view repaints. Pick the transport that fits:
 
 - **Polling** — simplest. An `App` timer calls `refresh()` every few seconds.
-- **WebSocket** — `container.client('websocket', { baseURL: 'ws://localhost:8081', reconnect: true })`, then `await socket.connect()`; `socket.on('message', …)` pushes into the Store. Needs Luca newer than 3.33.0, see [Tutorial 20](./20-browser-esm.md#websocket-client).
+- **WebSocket** — `container.client('websocket', { baseURL: 'ws://localhost:8081', reconnect: true })`, then `await socket.connect()`; `socket.on('message', …)` pushes into the Store. Needs Luca newer than 3.34.0, see [Tutorial 20](./20-browser-esm.md#websocket-client).
 - **Server-Sent Events** — for one-way streams (LLM tokens, build logs). Read `res.body.getReader()` and dispatch each `data:` line into the Store. When parsing SSE by hand, keep the trailing partial line in a buffer across chunks (`buffer = lines.pop()`), or you'll drop events split across a network boundary.
 
 In every case the view code is identical — it only ever knows about the Store's state.
@@ -290,6 +290,7 @@ The durable skill is the pattern — *a feature is your reactive store; the view
 
 ## What's Next
 
+- [Live todo board](https://github.com/soederpop/luca/tree/main/docs/examples/live-todo-board) — a complete app: one backend, REST and WebSocket on one port, and both a single-file page and a React frontend
 - [Browser: Import Luca from esm.sh](./20-browser-esm.md) — the feature/state/event basics this builds on
 - [Endpoints](./07-endpoints.md) — file-based API routes served by `luca serve`
 - [Servers](./06-servers.md) — the Express server, static serving, and CORS options

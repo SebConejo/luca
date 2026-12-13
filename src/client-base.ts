@@ -42,7 +42,7 @@ export class Client<
   static override eventsSchema: z.ZodObject<any> = ClientEventsSchema
 
   /** Self-register a Client subclass from a static initialization block. */
-  static register: (SubClass: abstract new (options: any, context: any) => Client, id?: string) => abstract new (options: any, context: any) => Client
+  static register: (SubClass: abstract new (options: any, context: any) => Client<any, any>, id?: string) => abstract new (options: any, context: any) => Client<any, any>
 
   static attach(container: Container & ClientsInterface): any {
     Object.assign(container, {
@@ -137,7 +137,7 @@ export const helperCache = new Map();
  * ```
  */
 Client.register = function registerClient(
-  SubClass: abstract new (options: any, context: any) => Client,
+  SubClass: abstract new (options: any, context: any) => Client<any, any>,
   id?: string,
 ) {
   const registryId = id ?? SubClass.name[0]!.toLowerCase() + SubClass.name.slice(1)

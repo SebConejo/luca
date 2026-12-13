@@ -32,7 +32,7 @@ export class Server<T extends ServerState = ServerState, K extends ServerOptions
     static override eventsSchema: z.ZodObject<any> = ServerEventsSchema
 
     /** Self-register a Server subclass from a static initialization block. */
-    static register: (SubClass: abstract new (options: any, context: any) => Server, id?: string) => abstract new (options: any, context: any) => Server
+    static register: (SubClass: abstract new (options: any, context: any) => Server<any, any>, id?: string) => abstract new (options: any, context: any) => Server<any, any>
 
     override get initialState() : T {
       return ({
@@ -250,7 +250,7 @@ export const helperCache = new Map()
  * ```
  */
 Server.register = function registerServer(
-  SubClass: abstract new (options: any, context: any) => Server,
+  SubClass: abstract new (options: any, context: any) => Server<any, any>,
   id?: string,
 ) {
   const registryId = id ?? SubClass.name[0]!.toLowerCase() + SubClass.name.slice(1)

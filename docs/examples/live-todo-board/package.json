@@ -1,0 +1,19 @@
+{
+  "name": "live-todo-board",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build react/index.html --outdir public/react --minify",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "luca": "latest",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "^5.9.0"
+  }
+}

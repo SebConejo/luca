@@ -86,11 +86,12 @@ export async function put(params: z.infer<typeof putSchema>, ctx: EndpointContex
   return { user: { id, ...params }, message: 'Updated' }
 }
 
-// Use `destroy` for DELETE — it's a reserved word in JS
-export async function destroy(_params: any, ctx: EndpointContext) {
+// `delete` is a reserved word in JS, so export the function under that name
+async function del(_params: any, ctx: EndpointContext) {
   const { id } = ctx.params
   return { message: `User ${id} deleted` }
 }
+export { del as delete }
 ```
 
 ## The EndpointContext
@@ -123,10 +124,9 @@ Export any of these handler functions:
 - `post` -- POST requests
 - `put` -- PUT requests
 - `patch` -- PATCH requests
-- `destroy` -- DELETE requests (preferred — avoids the `delete` reserved word)
-- `delete` -- DELETE requests (also works via `export { del as delete }`)
+- `delete` -- DELETE requests, written as `export { del as delete }`
 
-Each can have a corresponding schema export: `getSchema`, `postSchema`, `putSchema`, `patchSchema`, `destroySchema` / `deleteSchema`.
+Each can have a corresponding schema export: `getSchema`, `postSchema`, `putSchema`, `patchSchema`, `deleteSchema`.
 
 ## What Gets Exported
 
@@ -135,8 +135,8 @@ Each can have a corresponding schema export: `getSchema`, `postSchema`, `putSche
 | `path` | Yes | The route path (e.g. `/api/users`, `/api/users/:id`) |
 | `description` | No | Human-readable description (used in OpenAPI spec) |
 | `tags` | No | Array of tags for OpenAPI grouping |
-| `get`, `post`, `put`, `patch`, `destroy` | At least one | Handler functions (`destroy` maps to DELETE) |
-| `getSchema`, `postSchema`, `destroySchema`, etc. | No | Zod schemas for request validation |
+| `get`, `post`, `put`, `patch`, `delete` | At least one | Handler functions. An export named `destroy` is not mounted |
+| `getSchema`, `postSchema`, `deleteSchema`, etc. | No | Zod schemas for request validation |
 | `getResponse`, `postResponse`, etc. | No | Zod schema describing the 200 body, used to type the OpenAPI spec |
 | `getResponses`, `postResponses`, etc. | No | Raw OpenAPI responses merged over the defaults (202, 404, ...) |
 | `getUpload`, `postUpload`, etc. | No | Declares multipart file uploads (see below) |

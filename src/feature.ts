@@ -26,7 +26,7 @@ export abstract class Feature<T extends FeatureState = FeatureState, K extends F
     static override eventsSchema: z.ZodObject<any> = FeatureEventsSchema
 
     /** Self-register a Feature subclass from a static initialization block. */
-    static register: (SubClass: abstract new (options: any, context: any) => Feature, id?: string) => abstract new (options: any, context: any) => Feature
+    static register: (SubClass: abstract new (options: any, context: any) => Feature<any, any>, id?: string) => abstract new (options: any, context: any) => Feature<any, any>
 
     override get shortcut() {
         return (this.constructor as any).shortcut as string
@@ -95,7 +95,7 @@ export const features = new FeaturesRegistry()
  * ```
  */
 Feature.register = function registerFeature(
-  SubClass: abstract new (options: any, context: any) => Feature,
+  SubClass: abstract new (options: any, context: any) => Feature<any, any>,
   id?: string,
 ) {
   const registryId = id ?? SubClass.name[0]!.toLowerCase() + SubClass.name.slice(1)

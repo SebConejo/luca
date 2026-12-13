@@ -83,7 +83,7 @@ So a command or helper can come from the binary, a plugin, this project, or `~/.
 
 ## Serving HTTP
 
-`luca serve` starts an Express server, mounts each file in `endpoints/` as a route, and serves `public/`. An endpoint file exports a `path`, handlers named for HTTP methods (`get`, `post`, `destroy` for DELETE), and optional zod schemas (`getSchema`, `postSchema`) that validate requests and feed the OpenAPI spec. `--watch` reloads handlers on change. See `07-endpoints.md`.
+`luca serve` starts an Express server, mounts each file in `endpoints/` as a route, and serves `public/`. An endpoint file exports a `path`, handlers named for HTTP methods (`get`, `post`, `export { del as delete }` for DELETE), and optional zod schemas (`getSchema`, `postSchema`) that validate requests and feed the OpenAPI spec. `--watch` reloads handlers on change. See `07-endpoints.md`.
 
 Use `luca serve --setup <file>` when the server needs more than routes and static files, but `serve` should still own the port, endpoints, and static files. Typical cases: auth or other middleware, a WebSocket server beside Express, shared handles for endpoints. The module can export `before(app, server)` (ahead of CORS and static files), `middleware` (mounted before endpoints), `create(app, server)`, `beforeStart(options, server)`, and a default function that gets the server after endpoints mount. See `25-express-websocket-sidecar.md`. Write a custom server command only when `--setup` cannot do the job.
 
