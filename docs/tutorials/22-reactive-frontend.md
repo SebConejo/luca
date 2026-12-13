@@ -132,7 +132,7 @@ The feature is unchanged from the plain-DOM version. Only the subscriber changed
 
 ### With a package build
 
-When your application installs Luca and React, the imports are the same and you can write JSX:
+When your application installs Luca and React, the imports are the same and you can write JSX. Install the exact React version Luca depends on (`npm view luca dependencies.react`): another version gives `luca/react` its own copy, and every hook fails with "Invalid hook call".
 
 ```tsx skip
 import container from 'luca/web'

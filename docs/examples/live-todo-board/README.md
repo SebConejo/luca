@@ -55,6 +55,7 @@ A container runs on each side. The server's container lives as long as the proce
 ## Know before you deploy
 
 - There is no login. Anyone who can reach the port can change the list. `luca serve` listens on every network interface unless you pass `--host 127.0.0.1`.
+- Keep `react` and `react-dom` at the exact version Luca depends on (19.2.4). Another version installs a second React, and every hook fails with "Invalid hook call".
 - Use Luca 3.34.1 or newer. In older versions the browser client does not reconnect by itself, and 3.34.0 has no web build on npm.
 
 `test/live-todo-board.test.ts` runs this folder with both pages open in a headless browser.

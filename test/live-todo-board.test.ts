@@ -94,6 +94,14 @@ describe('docs/examples/live-todo-board', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
+  it('asks for the React that luca installs, so an app gets one copy', async () => {
+    // The links above share one React, so only the versions show a mismatch.
+    const { dependencies } = await Bun.file(join(dir, 'package.json')).json()
+    const luca = await Bun.file(join(REPO, 'package.json')).json()
+    expect(dependencies.react).toBe(luca.dependencies.react)
+    expect(dependencies['react-dom']).toBe(luca.dependencies['react-dom'])
+  })
+
   it('typechecks', () => {
     run(join(REPO, 'node_modules/.bin/tsc'))
   }, 60000)
