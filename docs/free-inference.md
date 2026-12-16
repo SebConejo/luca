@@ -57,7 +57,7 @@ often than this page.
 
 - <https://freeinferencing.com/provider/cloudflare_workers_ai/>: the
   Workers AI allowance and the models it covers.
-- <https://github.com/cheahjs/free-llm-api-resources>: a community list of
+- <https://github.com/mnfst/awesome-free-llm-apis>: a community list of
   free tiers and trial credits across many providers.
 
 ## A model on your own Mac
